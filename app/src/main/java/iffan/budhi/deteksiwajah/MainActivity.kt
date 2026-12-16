@@ -1,4 +1,4 @@
-﻿package iffan.budhi.deteksiwajah
+package iffan.budhi.deteksiwajah
 
 import android.Manifest
 import android.content.pm.PackageManager
@@ -80,6 +80,7 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
+    // Atur aksi tombol kamera, galeri, hapus foto, analisis, mode dekat, dan muat ulang riwayat
     private fun setupListeners() {
         binding.btnCamera.setOnClickListener {
             if (isCameraActive) {
@@ -131,6 +132,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // Nyalakan tampilan kamera langsung di dalam kotak foto
     private fun startInlineCamera() {
         selectedBitmap = null
         binding.imgPreview.setImageDrawable(null)
@@ -175,6 +177,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // Jepret foto dari kamera lalu simpan sementara sebelum dibaca ke gambar
     private fun captureFromInlineCamera() {
         val capture = imageCapture ?: return
         val photoFile = File(cacheDir, "inline_face_${System.currentTimeMillis()}.jpg")
@@ -207,6 +210,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnCamera.text = "Kamera"
     }
 
+    // Ambil foto dari penyimpanan dan perkecil ukurannya biar aplikasi tidak berat
     private fun loadBitmapFromUri(uri: Uri) {
         lifecycleScope.launch {
             try {
@@ -253,6 +257,7 @@ class MainActivity : AppCompatActivity() {
         return Bitmap.createScaledBitmap(bitmap, newW, newH, true)
     }
 
+    // Jalankan pengecekan kulit di belakang layar lalu simpan hasilnya ke Supabase
     private fun analyzeCurrentImage(forceCloseUp: Boolean = false) {
         val bmp = selectedBitmap
         if (bmp == null) {
@@ -300,6 +305,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // Tampilkan hasil tebakan, peringatan kalau keyakinan rendah, gambar berkotak, dan daftar persen tiap kelas
     private fun renderPredictionResult(result: SkinPredictionResult) {
         binding.cardResult.visibility = View.VISIBLE
         binding.btnReset.visibility = View.VISIBLE
@@ -421,6 +427,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // Ambil daftar riwayat pemeriksaan terbaru dari Supabase
     private fun loadHistoryFromSupabase() {
         binding.tvHistoryStatus.text = "Memuat riwayat dari Supabase..."
         lifecycleScope.launch {
@@ -518,6 +525,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // Munculkan kotak rincian riwayat lengkap dengan foto yang tersimpan
     private fun showHistoryDetailDialog(item: SupabaseHistoryItem) {
         val scroll = ScrollView(this)
         val content = LinearLayout(this).apply {
