@@ -40,13 +40,15 @@ data class SkinPredictionResult(
     val gender: String,
     val faceDetected: Boolean,
     val lowConfidence: Boolean,
+    val confidenceWarning: String?,
     val annotatedBitmap: Bitmap,
     val probabilities: List<ClassProbability>
 )
 
 sealed class SkinAnalysisOutcome {
     data class Success(val result: SkinPredictionResult) : SkinAnalysisOutcome()
-    data class Rejected(val reason: String) : SkinAnalysisOutcome()
+    data class Rejected(val reason: String, val canFallbackToCloseUp: Boolean = false) :
+        SkinAnalysisOutcome()
 }
 
 private data class SkinClassMeta(
@@ -65,8 +67,9 @@ class SkinClassifier(private val context: Context) {
         private const val MODEL_FILE = "skin_disease_mobilenetv2.tflite"
         private const val INPUT_SIZE = 224
         private const val LOW_CONFIDENCE_THRESHOLD = 55.0
-        private const val MIN_LAPLACIAN_VARIANCE = 40.0
-        private const val MIN_BRIGHTNESS = 45.0
+        private const val MIN_LAPLACIAN_VARIANCE = 25.0
+        private const val MIN_BRIGHTNESS = 38.0
+        private const val MIN_SKIN_RATIO = 0.20
 
         private val CLASS_NAMES = listOf(
             "Eczema",
@@ -177,41 +180,64 @@ class SkinClassifier(private val context: Context) {
                 }
         }
 
-    suspend fun classify(sourceBitmap: Bitmap, gender: String): SkinAnalysisOutcome {
+    suspend fun classify(
+        sourceBitmap: Bitmap,
+        gender: String,
+        allowCloseUp: Boolean = false
+    ): SkinAnalysisOutcome {
         val faceRect = detectLargestFace(sourceBitmap)
         return withContext(Dispatchers.Default) {
-            if (faceRect == null || faceRect.width() < 60 || faceRect.height() < 60) {
-                return@withContext SkinAnalysisOutcome.Rejected(
-                    "Wajah tidak terdeteksi pada foto. Pastikan objek adalah wajah manusia yang terlihat jelas dan cukup dekat ke kamera."
-                )
+            var faceDetected = false
+            var cropRect: Rect? = null
+            val targetCrop: Bitmap
+
+            if (faceRect != null && faceRect.width() >= 20 && faceRect.height() >= 20) {
+                val padW = (faceRect.width() * 0.12f).toInt()
+                val padH = (faceRect.height() * 0.12f).toInt()
+                val x1 = max(0, faceRect.left - padW)
+                val y1 = max(0, faceRect.top - padH)
+                val x2 = min(sourceBitmap.width, faceRect.right + padW)
+                val y2 = min(sourceBitmap.height, faceRect.bottom + padH)
+                if (x2 - x1 >= 20 && y2 - y1 >= 20) {
+                    faceDetected = true
+                    cropRect = Rect(x1, y1, x2, y2)
+                    targetCrop = Bitmap.createBitmap(sourceBitmap, x1, y1, x2 - x1, y2 - y1)
+                } else {
+                    targetCrop = sourceBitmap
+                }
+            } else {
+                targetCrop = sourceBitmap
             }
 
-            val padW = (faceRect.width() * 0.12f).toInt()
-            val padH = (faceRect.height() * 0.12f).toInt()
-            val x1 = max(0, faceRect.left - padW)
-            val y1 = max(0, faceRect.top - padH)
-            val x2 = min(sourceBitmap.width, faceRect.right + padW)
-            val y2 = min(sourceBitmap.height, faceRect.bottom + padH)
-            if (x2 <= x1 || y2 <= y1) {
-                return@withContext SkinAnalysisOutcome.Rejected(
-                    "Area wajah tidak valid. Silakan ambil ulang foto wajah."
-                )
-            }
-
-            val cropRect = Rect(x1, y1, x2, y2)
-            val targetCrop = Bitmap.createBitmap(sourceBitmap, x1, y1, x2 - x1, y2 - y1)
             val resized = Bitmap.createScaledBitmap(targetCrop, INPUT_SIZE, INPUT_SIZE, true)
+            val (sharpness, brightness, skinRatio) = measureImageQuality(resized)
 
-            val (sharpness, brightness) = measureSharpnessAndBrightness(resized)
             if (brightness < MIN_BRIGHTNESS) {
                 return@withContext SkinAnalysisOutcome.Rejected(
-                    "Foto wajah terlalu gelap atau backlight. Pindah ke tempat yang lebih terang lalu foto ulang."
+                    reason = "Foto terlalu gelap atau backlight. Pindah ke tempat yang lebih terang lalu foto ulang.",
+                    canFallbackToCloseUp = false
                 )
             }
             if (sharpness < MIN_LAPLACIAN_VARIANCE) {
                 return@withContext SkinAnalysisOutcome.Rejected(
-                    "Foto wajah terlalu buram (blur). Pastikan kamera fokus ke wajah dan tidak goyang saat memotret."
+                    reason = "Foto terlalu buram (blur). Pastikan kamera fokus dengan baik dan tidak goyang saat memotret.",
+                    canFallbackToCloseUp = false
                 )
+            }
+
+            if (!faceDetected) {
+                if (!allowCloseUp) {
+                    return@withContext SkinAnalysisOutcome.Rejected(
+                        reason = "Wajah tidak terdeteksi pada foto (objek seperti tangan/benda tidak diproses otomatis). Jika ini foto close-up kulit wajah, aktifkan 'Mode Close-up' atau tekan tombol di bawah.",
+                        canFallbackToCloseUp = true
+                    )
+                }
+                if (skinRatio < MIN_SKIN_RATIO) {
+                    return@withContext SkinAnalysisOutcome.Rejected(
+                        reason = "Objek pada Mode Close-up tidak tampak seperti area kulit manusia. Pastikan foto menampilkan kulit wajah secara jelas.",
+                        canFallbackToCloseUp = false
+                    )
+                }
             }
             val inputBuffer = ByteBuffer.allocateDirect(4 * INPUT_SIZE * INPUT_SIZE * 3).apply {
                 order(ByteOrder.nativeOrder())
@@ -260,6 +286,17 @@ class SkinClassifier(private val context: Context) {
                 "${meta.displayName} (${String.format("%.1f", confidence)}%)"
             )
 
+            val lowConfidence = confidence < LOW_CONFIDENCE_THRESHOLD
+            val warning = if (lowConfidence) {
+                if (faceDetected) {
+                    "Keyakinan model rendah (< 55%). Coba ambil ulang foto wajah dengan pencahayaan lebih terang dan fokus yang jelas."
+                } else {
+                    "Wajah tidak terdeteksi dan keyakinan model rendah (< 55%). Pastikan foto menampilkan area kulit wajah secara jelas dalam cahaya cukup."
+                }
+            } else {
+                null
+            }
+
             SkinAnalysisOutcome.Success(
                 SkinPredictionResult(
                     predictedClass = predictedClass,
@@ -271,8 +308,9 @@ class SkinClassifier(private val context: Context) {
                     medicalNote = meta.medicalNote,
                     disclaimer = "Hasil ini merupakan skrining awal berbasis AI (on-device TFLite) dan bukan pengganti diagnosis dokter.",
                     gender = gender,
-                    faceDetected = true,
-                    lowConfidence = confidence < LOW_CONFIDENCE_THRESHOLD,
+                    faceDetected = faceDetected,
+                    lowConfidence = lowConfidence,
+                    confidenceWarning = warning,
                     annotatedBitmap = annotated,
                     probabilities = probabilities
                 )
@@ -280,7 +318,7 @@ class SkinClassifier(private val context: Context) {
         }
     }
 
-    private fun measureSharpnessAndBrightness(bitmap224: Bitmap): Pair<Double, Double> {
+    private fun measureImageQuality(bitmap224: Bitmap): Triple<Double, Double, Double> {
         val w = bitmap224.width
         val h = bitmap224.height
         val pixels = IntArray(w * h)
@@ -288,6 +326,8 @@ class SkinClassifier(private val context: Context) {
 
         val gray = DoubleArray(w * h)
         var lumSum = 0.0
+        var skinCount = 0
+
         for (i in pixels.indices) {
             val p = pixels[i]
             val r = (p shr 16) and 0xFF
@@ -296,8 +336,15 @@ class SkinClassifier(private val context: Context) {
             val lum = 0.299 * r + 0.587 * g + 0.114 * b
             gray[i] = lum
             lumSum += lum
+
+            val cb = 128.0 - 0.168736 * r - 0.331264 * g + 0.5 * b
+            val cr = 128.0 + 0.5 * r - 0.418688 * g - 0.081312 * b
+            if (lum > 50.0 && cb in 77.0..127.0 && cr in 133.0..173.0) {
+                skinCount++
+            }
         }
         val meanBrightness = lumSum / pixels.size
+        val skinRatio = skinCount.toDouble() / pixels.size
 
         var lapSum = 0.0
         var lapSqSum = 0.0
@@ -318,7 +365,7 @@ class SkinClassifier(private val context: Context) {
         }
         val meanLap = lapSum / count
         val variance = (lapSqSum / count) - (meanLap * meanLap)
-        return Pair(variance, meanBrightness)
+        return Triple(variance, meanBrightness, skinRatio)
     }
 
     private fun drawBoundingBox(source: Bitmap, rect: Rect?, label: String): Bitmap {

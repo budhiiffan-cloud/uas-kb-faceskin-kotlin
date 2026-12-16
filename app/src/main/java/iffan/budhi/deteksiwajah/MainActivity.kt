@@ -114,10 +114,16 @@ class MainActivity : AppCompatActivity() {
             binding.btnReset.visibility = View.GONE
             binding.cardResult.visibility = View.GONE
             binding.tvError.visibility = View.GONE
+            binding.btnForceCloseUp.visibility = View.GONE
         }
 
         binding.btnAnalyze.setOnClickListener {
-            analyzeCurrentImage()
+            analyzeCurrentImage(forceCloseUp = binding.switchCloseUp.isChecked)
+        }
+
+        binding.btnForceCloseUp.setOnClickListener {
+            binding.switchCloseUp.isChecked = true
+            analyzeCurrentImage(forceCloseUp = true)
         }
 
         binding.btnRefreshHistory.setOnClickListener {
@@ -230,6 +236,7 @@ class MainActivity : AppCompatActivity() {
                 binding.btnReset.visibility = View.VISIBLE
                 binding.cardResult.visibility = View.GONE
                 binding.tvError.visibility = View.GONE
+                binding.btnForceCloseUp.visibility = View.GONE
             } catch (e: Exception) {
                 showError("Gagal memuat gambar: ${e.message}")
             }
@@ -246,7 +253,7 @@ class MainActivity : AppCompatActivity() {
         return Bitmap.createScaledBitmap(bitmap, newW, newH, true)
     }
 
-    private fun analyzeCurrentImage() {
+    private fun analyzeCurrentImage(forceCloseUp: Boolean = false) {
         val bmp = selectedBitmap
         if (bmp == null) {
             showError("Silakan pilih atau ambil foto wajah terlebih dahulu.")
@@ -257,15 +264,19 @@ class MainActivity : AppCompatActivity() {
         binding.btnAnalyze.isEnabled = false
         binding.btnAnalyze.text = "Menganalisis Wajah & Kondisi Kulit..."
         binding.tvError.visibility = View.GONE
+        binding.btnForceCloseUp.visibility = View.GONE
 
         lifecycleScope.launch {
             try {
-                when (val outcome = classifier.classify(bmp, "umum")) {
+                when (val outcome = classifier.classify(bmp, "umum", allowCloseUp = forceCloseUp)) {
                     is SkinAnalysisOutcome.Rejected -> {
                         binding.cardResult.visibility = View.GONE
                         showError(outcome.reason)
+                        binding.btnForceCloseUp.visibility =
+                            if (outcome.canFallbackToCloseUp) View.VISIBLE else View.GONE
                     }
                     is SkinAnalysisOutcome.Success -> {
+                        binding.btnForceCloseUp.visibility = View.GONE
                         val result = outcome.result
                         renderPredictionResult(result)
 
@@ -303,10 +314,9 @@ class MainActivity : AppCompatActivity() {
             result.confidence
         )
 
-        if (result.lowConfidence) {
+        if (result.lowConfidence && result.confidenceWarning != null) {
             binding.tvLowConfidenceWarning.visibility = View.VISIBLE
-            binding.tvLowConfidenceWarning.text =
-                "Keyakinan model rendah (< 55%). Coba foto ulang dengan pencahayaan terang dan fokus ke area wajah."
+            binding.tvLowConfidenceWarning.text = result.confidenceWarning
         } else {
             binding.tvLowConfidenceWarning.visibility = View.GONE
         }
