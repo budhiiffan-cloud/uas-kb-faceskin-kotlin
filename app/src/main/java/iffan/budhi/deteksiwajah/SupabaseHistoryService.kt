@@ -1,4 +1,4 @@
-﻿package iffan.budhi.deteksiwajah
+package iffan.budhi.deteksiwajah
 
 import android.graphics.Bitmap
 import android.util.Base64
@@ -32,6 +32,7 @@ class SupabaseHistoryService {
     private val baseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
     private val apiKey = BuildConfig.SUPABASE_KEY
 
+    // Perkecil foto (maksimal 480px) lalu ubah jadi teks Base64 biar bisa disimpan ke Supabase
     private fun encodeBitmapToBase64(bitmap: Bitmap): String {
         val maxDim = 480
         val w = bitmap.width
@@ -53,6 +54,7 @@ class SupabaseHistoryService {
         return Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
     }
 
+    // Kirim data hasil pemeriksaan ke tabel skin_scan_history di Supabase
     suspend fun insertHistory(result: SkinPredictionResult): Boolean = withContext(Dispatchers.IO) {
         val url = URL("$baseUrl/rest/v1/skin_scan_history")
         val conn = (url.openConnection() as HttpURLConnection).apply {
@@ -102,6 +104,7 @@ class SupabaseHistoryService {
         code in 200..299
     }
 
+    // Ambil riwayat pemeriksaan terbaru dari Supabase urut dari yang paling baru
     suspend fun fetchHistory(limit: Int = 15): List<SupabaseHistoryItem> =
         withContext(Dispatchers.IO) {
             val url = URL(
@@ -162,6 +165,7 @@ class SupabaseHistoryService {
             items
         }
 
+    // Hapus satu data riwayat dari Supabase sesuai ID-nya
     suspend fun deleteHistory(id: String): Boolean = withContext(Dispatchers.IO) {
         val url = URL("$baseUrl/rest/v1/skin_scan_history?id=eq.$id")
         val conn = (url.openConnection() as HttpURLConnection).apply {

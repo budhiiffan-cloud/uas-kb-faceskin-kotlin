@@ -1,4 +1,4 @@
-﻿package iffan.budhi.deteksiwajah
+package iffan.budhi.deteksiwajah
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -71,6 +71,7 @@ class SkinClassifier(private val context: Context) {
         private const val MIN_BRIGHTNESS = 38.0
         private const val MIN_SKIN_RATIO = 0.20
 
+        // Pengganti labels.txt, urutannya harus sama dengan abjad kelas waktu latihan model (huruf besar dulu)
         private val CLASS_NAMES = listOf(
             "Eczema",
             "Herpes",
@@ -80,6 +81,7 @@ class SkinClassifier(private val context: Context) {
             "normal"
         )
 
+        // Info lengkap tiap kelas untuk ditampilkan di hasil (nama indo, tingkat bahaya, dan saran)
         private val CLASS_INFO = mapOf(
             "Eczema" to SkinClassMeta(
                 displayName = "Eksim (Eczema)",
@@ -147,6 +149,7 @@ class SkinClassifier(private val context: Context) {
         FaceDetection.getClient(options)
     }
 
+    // Siapkan mesin TFLite biar baru dimuat saat dipakai pertama kali
     private fun getInterpreter(): Interpreter {
         interpreter?.let { return it }
         val modelBuffer = loadModelFile()
@@ -155,6 +158,7 @@ class SkinClassifier(private val context: Context) {
         return created
     }
 
+    // Buka file model tflite dari folder assets
     private fun loadModelFile(): MappedByteBuffer {
         val fileDescriptor = context.assets.openFd(MODEL_FILE)
         FileInputStream(fileDescriptor.fileDescriptor).use { inputStream ->
@@ -167,6 +171,7 @@ class SkinClassifier(private val context: Context) {
         }
     }
 
+    // Cari wajah yang paling besar di foto pakai ML Kit
     private suspend fun detectLargestFace(bitmap: Bitmap): Rect? =
         suspendCancellableCoroutine { cont ->
             val image = InputImage.fromBitmap(bitmap, 0)
@@ -180,6 +185,7 @@ class SkinClassifier(private val context: Context) {
                 }
         }
 
+    // Proses utama cek foto: cari wajah atau mode dekat, cek kualitas gambar, lalu tebak pakai model
     suspend fun classify(
         sourceBitmap: Bitmap,
         gender: String,
@@ -225,6 +231,7 @@ class SkinClassifier(private val context: Context) {
                 )
             }
 
+            // Kalau wajah utuh tidak ketemu, tolak foto kecuali mode dekat aktif dan warna kulitnya cukup
             if (!faceDetected) {
                 if (!allowCloseUp) {
                     return@withContext SkinAnalysisOutcome.Rejected(
@@ -318,6 +325,7 @@ class SkinClassifier(private val context: Context) {
         }
     }
 
+    // Hitung seberapa tajam, terang, dan banyaknya warna kulit di gambar ukuran 224x224
     private fun measureImageQuality(bitmap224: Bitmap): Triple<Double, Double, Double> {
         val w = bitmap224.width
         val h = bitmap224.height
@@ -368,6 +376,7 @@ class SkinClassifier(private val context: Context) {
         return Triple(variance, meanBrightness, skinRatio)
     }
 
+    // Gambar kotak hijau dan tulisan hasil tebakan di atas foto
     private fun drawBoundingBox(source: Bitmap, rect: Rect?, label: String): Bitmap {
         val mutable = source.copy(Bitmap.Config.ARGB_8888, true)
         if (rect == null) return mutable
