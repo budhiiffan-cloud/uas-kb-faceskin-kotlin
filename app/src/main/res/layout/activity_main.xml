@@ -144,6 +144,15 @@
                             android:layout_weight="1"
                             android:text="Galeri" />
                     </LinearLayout>
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/switchCloseUp"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:text="Mode Close-up (Area Kulit)"
+                        android:textColor="#0F172A"
+                        android:textSize="13sp" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
@@ -175,6 +184,15 @@
                 android:padding="12dp"
                 android:textColor="#991B1B"
                 android:textSize="13sp"
+                android:visibility="gone" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnForceCloseUp"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Tetap Analisis sebagai Close-up Kulit"
                 android:visibility="gone" />
 
             <!-- Kartu Hasil Prediksi -->
